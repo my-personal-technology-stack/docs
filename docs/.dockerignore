@@ -1,0 +1,5 @@
+# Only these files are sent to Docker: everything else is ignored.
+# This file must stay next to the Dockerfile, in the build folder, to be read.
+*
+!files/
+!zensical.toml

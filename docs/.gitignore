@@ -1,0 +1,3 @@
+# Created by "zensical build" when it is run outside Docker.
+.cache/
+site/
