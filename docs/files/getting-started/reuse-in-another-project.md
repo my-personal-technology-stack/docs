@@ -1,116 +1,75 @@
-# Reuse the Documentation Template
+# Use in a project
 
-This repository provides a reusable documentation structure based on Zensical, Docker, Nginx, and GitHub Actions.
+## 1. Add the brick
 
-You can use it as a starting point for another project and customize the documentation without rebuilding the entire setup.
+The brick is installed by `bricks.sh`, from the
+[new-project-start](https://github.com/my-personal-technology-stack/new-project-start)
+repository. On Windows, use Git Bash.
 
-## 1. Create a Project from the Template
-
-Create a new repository using the GitHub template feature, if enabled, or copy the contents of this repository into your project.
-
-The new repository should retain the following structure:
-
-```text
-your-project/
-├── .env
-├── .github/
-│   └── workflows/
-│       └── docs.yml
-├── docker/
-│   └── Dockerfile
-├── docker-compose.yml
-└── files/
-    ├── zensical.toml
-    ├── index.md
-    ├── overview/
-    ├── getting-started/
-    └── maintenance/
-```
-
-The copy is independent of the original repository. Updates to the original template are not automatically applied to existing projects.
-
-## 2. Customize the Documentation
-
-Edit the Markdown files in `files/` to describe your project.
-
-For example:
-
-- `files/index.md` — Project documentation home page
-- `files/overview/` — Architecture and technical overview
-- `files/getting-started/` — Installation and setup instructions
-- `files/maintenance/` — Maintenance procedures and best practices
-
-Update the navigation in `files/zensical.toml` to match the pages you keep or add.
-
-## 3. Build the Documentation Locally
-
-From the project root, run:
+For a new project:
 
 ```bash
-docker compose up -d --build
+bash bricks.sh new ../my-project --owner <github-owner> docs
 ```
 
-Open [http://localhost:8082](http://localhost:8082) to check the generated website.
-
-Stop the environment with:
+For an existing project, with no uncommitted change:
 
 ```bash
-docker compose down
+bash bricks.sh add ../my-project docs
 ```
 
-## 4. Run the Workflow Locally in the New Repository
+## 2. What is added
 
-The copied `.github/workflows/docs.yml` runs automatically when changes are pushed to the `main` branch.
+| File | Owner | Role |
+|---|---|---|
+| `docs/files/` | Project | Your pages |
+| `docs/zensical.toml` | Project | Name, theme and navigation |
+| `docs/Dockerfile` | Brick | Builds the website |
+| `docs/compose.yml` | Brick | Docker Compose service |
+| `docs/.dockerignore`, `docs/.gitignore` | Brick | Files to ignore |
+| `.github/workflows/docs.yml` | Brick | Builds, tests and publishes the website |
 
-It builds and validates the documentation, builds the Docker image, checks the HTTP response, and deploys the website to GitHub Pages.
+- The files of the **brick** are replaced at each update: do not edit them.
+- The files of the **project** are given once and never replaced.
 
-To enable deployment, configure GitHub Pages to use GitHub Actions in the repository settings.
+The brick also adds a line in `docker-compose.yml`, the `docs` job in `ci.yml`, and
+`DOCS_PORT` in `.env.example`.
 
-## 5. Reuse the Central Workflow Instead
+## 3. Write pages
 
-Instead of maintaining a copy of the CI workflow, a project can call the workflow from this repository.
+1. Create a Markdown file, for example `docs/files/guide.md`.
+2. List it in the navigation, at the end of `docs/zensical.toml`:
 
-Create or update a workflow in the consuming project, for example `.github/workflows/ci.yml`:
+    ```toml
+    [[project.nav]]
+    "Guide" = "guide.md"
+    ```
 
-```yaml
-name: Project CI
+3. Check the result:
 
-on:
-  push:
-    branches:
-      - main
+    ```bash
+    docker compose up -d --build docs
+    ```
 
-permissions:
-  contents: read
+    Open <http://localhost:8082>.
 
-jobs:
-  docs:
-    uses: my-personal-technology-stack/docs/.github/workflows/docs.yml@v1.1.0
-    with:
-      deploy_pages: true
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-```
+A link to a page that does not exist stops the build. The error gives the page and the line.
 
-Replace `my-personal-technology-stack` with the actual GitHub owner if necessary.
+## 4. Publish on GitHub Pages
 
-The consuming repository must still contain the files expected by the workflow, including `.env`, `files/`, and `docker/Dockerfile`, because the workflow checks out and builds the calling repository.
+In the settings of the repository: **Pages** > **Source** > **GitHub Actions**.
 
-The example above runs the documentation workflow on pushes to `main`. The calling workflow determines when the reusable workflow is invoked.
+The next push on `main` publishes the website. Until this is done, the CI builds and tests
+it, and shows a warning instead of publishing. On a free account, Pages requires a public
+repository.
 
-## 6. Choose the Appropriate Approach
+## Troubleshooting
 
-- **Copied workflow:** use the template's own `docs.yml`. The project can modify its CI independently.
-- **Central reusable workflow:** call the workflow at a versioned reference such as `@v1.1.0`. This reduces duplicated CI configuration, but updates to the central workflow may affect consuming projects when they change the referenced version.
-
-For GitHub Pages deployment from a consuming project, enable Pages for that repository and grant the required `pages: write` and `id-token: write` permissions.
-
-## Best Practices
-
-- Keep project-specific content in Markdown files.
-- Pin the central workflow to a stable version tag.
-- Test documentation changes locally before pushing.
-- Do not store secrets in the version-controlled `.env` file.
-- Update the reusable workflow reference deliberately when adopting a new version.
+| Symptom | Likely cause | Solution |
+|---|---|---|
+| `port is already allocated` | Another project uses the port 8082 | Set another `DOCS_PORT` in `.env` |
+| `Aborted because --strict flag is set` | A broken link, shown just above in the log | Fix the link |
+| A page is missing from the menu | It is not listed in `zensical.toml` | Add it to the navigation |
+| `include` is not allowed in `docker-compose.yml` | Docker Compose is older than 2.20 | Update Docker |
+| Warning `Website not published` | GitHub Pages is not enabled | See step 4 |
+| The page does not change | The image was not rebuilt | Add `--build` to `docker compose up` |

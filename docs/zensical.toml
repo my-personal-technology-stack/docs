@@ -57,10 +57,10 @@ link = "https://github.com/my-personal-technology-stack/docs"
 "Home" = "index.md"
 
 [[project.nav]]
-"Overview" = ["overview/architecture.md"]
+"Getting started" = ["getting-started/reuse-in-another-project.md", "getting-started/installation.md"]
 
 [[project.nav]]
-"Getting Started" = ["getting-started/installation.md", "getting-started/reuse-in-another-project.md"]
+"Overview" = ["overview/architecture.md"]
 
 [[project.nav]]
 "Maintenance" = ["maintenance/updates.md"]

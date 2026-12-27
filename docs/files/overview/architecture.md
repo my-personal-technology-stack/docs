@@ -1,38 +1,37 @@
 # Architecture
 
-This repository provides a reusable documentation environment based on Zensical, Docker, and Nginx.
+## From the page to the website
 
-## Components
+1. Docker receives the content of `docs/`, filtered by `docs/.dockerignore`.
+2. A Python image installs Zensical and turns the Markdown pages into a website.
+3. The website is copied into an Nginx image. Python and the sources stay out of it.
+4. Nginx serves the website on port 80, open on `DOCS_PORT` on your machine.
 
-- **Zensical**: Generates the static documentation website from Markdown files.
-- **Docker**: Builds the documentation image using the configured tool versions.
-- **Nginx**: Serves the generated static website over HTTP.
-- **GitHub Actions**: Validates the documentation build and Docker image, and optionally deploys the website to GitHub Pages.
-- **`.env`**: Centralizes the Python, Nginx, and Zensical versions used by the local Docker build and CI workflow.
-- **Docker Compose**: Defines the local service configuration and passes the configured versions to the Docker build.
+## In the CI
 
-## Build Process
+The workflow `docs.yml` has two jobs:
 
-1. Docker uses the repository root as the build context.
-2. The Dockerfile copies the documentation sources into the build environment.
-3. The Python build stage installs the configured Zensical version.
-4. Zensical generates the static website.
-5. The generated website is copied into the final Nginx image.
-6. Nginx serves the generated files on port `80`, mapped to port `8082` on the host.
+| Job | When | What it does |
+|---|---|---|
+| `build` | Every push | Builds the image, starts it, checks that the website responds |
+| `deploy` | Push on `main`, with GitHub Pages enabled | Publishes the website |
 
-The final container only contains Nginx and the generated website, keeping the runtime image lightweight.
+The published website is taken from the container that was just tested. Your machine, the CI
+and GitHub Pages therefore use the same result.
 
-## Continuous Integration
+## Design choices
 
-The reusable workflow in `.github/workflows/docs.yml` performs the following checks:
+| Choice | Reason |
+|---|---|
+| Everything is in `docs/` | The brick fits in any project without changing a path |
+| Versions of the tools only in the Dockerfile | They used to be in two files, to keep synchronized by hand |
+| The CI builds with Docker, not with Python | Only one way to build the website, so only one to maintain |
+| No `container_name`, variable port | Several projects can run at the same time |
+| `--strict` build | A broken link is found before the reader finds it |
+| Nginx welcome page removed | An empty website would otherwise look like a working one |
+| GitHub Pages checked before publishing | A new project does not fail on its first push |
 
-1. Loads the tool versions from `.env`.
-2. Builds the documentation with Zensical.
-3. Verifies that the generated `index.html` exists.
-4. Builds the Docker image using the configured versions.
-5. Starts the container and checks its HTTP response.
-6. Deploys the website to GitHub Pages if deployment is enabled.
+## Files of the brick
 
-The workflow uses `workflow_call`, allowing another workflow to invoke it.
-
-Deployment is disabled by default and must be explicitly enabled by the calling workflow.
+The `brick/` folder tells `bricks.sh` what to copy into a project. Its content is explained
+in [Creating a brick](https://github.com/my-personal-technology-stack/new-project-start/blob/main/docs/creating-a-brick.md).

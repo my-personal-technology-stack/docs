@@ -1,58 +1,58 @@
-# Updates and Best Practices
+# Updates
 
-This page describes how to update the repository and maintain the documentation environment.
+## Change the version of a tool
 
-## Update the Repository
+The versions of Python, Nginx and Zensical are at the top of `docs/Dockerfile`, and nowhere
+else.
 
-Pull the latest changes from the current Git branch:
+1. Create a branch from `develop`, and bump `VERSION` in `.env.example`.
+2. Change the version in `docs/Dockerfile`.
+3. Rebuild and look at the website:
+
+    ```bash
+    docker compose up -d --build docs
+    ```
+
+4. Commit, push, and open a Pull Request to `develop`.
+
+Make this change in this repository, not in a project: the next update of the brick would
+overwrite it.
+
+## Release the brick
+
+1. Merge `develop` into `main` with a Pull Request. The tag and the Release are created.
+2. The new version is available: `bricks.sh` takes the latest release by default.
+
+| Change | Version |
+|---|---|
+| Projects must change something by hand after the update | Major |
+| New capability | Minor |
+| Fix | Patch |
+
+## Update a project
+
+In the project, on a dedicated branch:
 
 ```bash
-git pull
+bash ../new-project-start/bricks.sh add . docs
+git add --all
+git diff --staged
 ```
 
-## Update Tool Versions
+Your pages and `zensical.toml` are not touched. The installed version is in `.bricks`.
 
-The `.env` file centralizes the versions used by the Docker build and GitHub Actions workflow.
+## From 1.x to 2.0
 
-When updating a tool version:
+Version 2.0 changes the location of the files. In a project that copied the 1.x files by
+hand:
 
-1. Modify the corresponding value in `.env`.
-2. Update the matching default argument in `docker/Dockerfile`.
-3. Rebuild the Docker image.
-4. Verify the website locally.
-5. Commit and push the changes.
+| Before | After |
+|---|---|
+| `files/*.md` or `docs/files/*.md` | `docs/files/*.md` |
+| `files/zensical.toml` | `docs/zensical.toml`, with `docs_dir = "files"` |
+| `docker/`, `docs/docker/` | Deleted, replaced by `docs/Dockerfile` |
+| Versions in `.env` or `.env.tools` | Deleted, now in `docs/Dockerfile` |
+| `docker compose --env-file .env.tools up` | `docker compose up -d --build` |
 
-The `.env` file contains tool versions only. Do not store secrets in a version-controlled file.
-
-## Rebuild the Website
-
-From the repository root, run:
-
-```bash
-docker compose up -d --build
-```
-
-To stop the environment:
-
-```bash
-docker compose down
-```
-
-## Continuous Integration
-
-The reusable workflow `.github/workflows/docs.yml` validates the documentation build and Docker image.
-
-It can be called from another workflow using `workflow_call`. The calling workflow controls whether GitHub Pages deployment is enabled through the `deploy_pages` input.
-
-Deployment should only be enabled for the intended stable branch or release process.
-
-## Best Practices
-
-- Keep documentation clear and concise.
-- Use consistent Markdown formatting.
-- Keep navigation up to date in `zensical.toml`.
-- Pin tool versions for reproducible builds.
-- Keep `.env` values and Dockerfile defaults synchronized.
-- Test changes locally before sharing them.
-- Never store secrets in a version-controlled `.env` file.
-- Use versioned Git tags when publishing stable releases.
+The complete steps are in
+[Starting a project](https://github.com/my-personal-technology-stack/new-project-start/blob/main/docs/starting-a-project.md#move-an-existing-project-to-the-bricks).
