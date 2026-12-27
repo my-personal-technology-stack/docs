@@ -1,0 +1,65 @@
+# ============================================================================
+#
+# Zensical configuration of the documentation website
+# All the settings: https://zensical.org/docs/setup/basics/
+#
+# ============================================================================
+
+[project]
+site_name = "__PROJECT_NAME__"
+# Folder of the pages. This file stays outside, so it is not published.
+docs_dir = "files"
+# Folder where the website is generated.
+site_dir = "site"
+site_description = "Documentation of __PROJECT_NAME__"
+site_author = "__GITHUB_OWNER__"
+# Public address on GitHub Pages.
+site_url = "https://__GITHUB_OWNER__.github.io/__PROJECT_NAME__/"
+copyright = "Copyright &copy; __GITHUB_OWNER__"
+
+[project.theme]
+language = "en"
+features = [
+    "announce.dismiss",
+    "content.code.annotate",
+    "content.code.copy",
+    "content.code.select",
+    "content.footnote.tooltips",
+    "content.tabs.link",
+    "navigation.footer",
+    "navigation.indexes",
+    "navigation.instant",
+    "navigation.instant.prefetch",
+    "navigation.path",
+    "navigation.sections",
+    "navigation.top",
+    "navigation.tracking",
+    "search.highlight",
+]
+
+# Light and dark mode, with a button to switch.
+[[project.theme.palette]]
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"
+
+[[project.extra.social]]
+icon = "fontawesome/brands/github"
+link = "https://github.com/__GITHUB_OWNER__/__PROJECT_NAME__"
+
+# Navigation: a page that is not listed here does not appear in the menu.
+[[project.nav]]
+"Home" = "index.md"
+
+# To add a page: create docs/files/guide.md, then list it like this.
+# [[project.nav]]
+# "Guide" = "guide.md"
+#
+# To group pages in a section:
+# [[project.nav]]
+# "Getting started" = ["getting-started/installation.md", "getting-started/usage.md"]
