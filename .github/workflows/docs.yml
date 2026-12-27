@@ -1,179 +1,96 @@
-# Defines the documentation workflow
+# Documentation workflow: builds the website, checks that it works, and
+# optionally publishes it on GitHub Pages.
+# Called by ci.yml. No `push` trigger here, or it would run twice.
 name: Documentation
 
-# Runs automatically in this repository or can be called by another workflow
 on:
-  # Runs the workflow on pushes to the main branch
-  push:
-    branches:
-      - main
-
-  # Allows other projects to reuse this workflow
   workflow_call:
-    # Defines the inputs accepted from the calling workflow
     inputs:
-      # Controls whether the calling project deploys to GitHub Pages
       deploy_pages:
-        description: Deploy documentation to GitHub Pages
+        description: Publish the website on GitHub Pages
         type: boolean
-        required: false
         default: false
 
-# Defines the permissions required by the workflow
+# Read-only by default. Only the deploy job can publish.
 permissions:
-  # Allows the workflow to read repository contents
   contents: read
-  # Allows the workflow to publish GitHub Pages artifacts
-  pages: write
-  # Allows the workflow to authenticate with GitHub Pages
-  id-token: write
 
 jobs:
-  # Builds and validates the documentation
+  # Builds the same image as "docker compose up", then tests it.
   build:
-    name: Build and validate documentation
     runs-on: ubuntu-latest
-
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: read            # ask GitHub whether Pages is enabled
+    outputs:
+      # "true" only if the caller asks for it and GitHub Pages is enabled.
+      deploy: ${{ steps.pages.outputs.enabled }}
     steps:
-      # Checks out the repository that triggered or called the workflow
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      # Loads the tool versions defined in the root .env file
-      - name: Load tool versions
-        shell: bash
+      # Fails on a broken link or a missing page (see docs/Dockerfile).
+      - name: Build the website
+        run: docker build --tag docs:test docs
+
+      # Tries for 30 seconds while Nginx starts. Shows its logs if it fails.
+      - name: Check that the website responds
         run: |
-          # Loads the environment variables from the repository .env file
-          source .env
-
-          # Makes the Python version available to subsequent steps
-          echo "PYTHON_VERSION=${PYTHON_VERSION%%-*}" >> "$GITHUB_ENV"
-
-          # Makes the Zensical version available to subsequent steps
-          echo "ZENSICAL_VERSION=$ZENSICAL_VERSION" >> "$GITHUB_ENV"
-
-      # Installs the configured Python version
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-
-      # Installs the exact Zensical version defined in .env
-      - name: Install Zensical
-        run: pip install "zensical==${ZENSICAL_VERSION}"
-
-      # Generates the static documentation website
-      - name: Build documentation
-        working-directory: files
-        run: zensical build --clean
-
-      # Fails if the generated website does not contain an index page
-      - name: Verify generated website
-        run: test -s files/site/index.html
-
-      # Uploads the website when deployment is enabled
-      # Deployment is automatic on pushes to main in this repository
-      - name: Upload Pages artifact
-        if: github.event_name == 'push' || inputs.deploy_pages
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: files/site
-
-  # Builds the Docker image and checks that the website responds
-  docker:
-    name: Build and test Docker image
-    runs-on: ubuntu-latest
-    needs: build
-
-    steps:
-      # Checks out the repository source code
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      # Loads the Docker and Zensical versions from .env
-      - name: Load tool versions
-        shell: bash
-        run: |
-          # Loads the environment variables from the repository .env file
-          source .env
-
-          # Makes the configured image versions available to Docker
-          echo "PYTHON_VERSION=$PYTHON_VERSION" >> "$GITHUB_ENV"
-          echo "NGINX_VERSION=$NGINX_VERSION" >> "$GITHUB_ENV"
-          echo "ZENSICAL_VERSION=$ZENSICAL_VERSION" >> "$GITHUB_ENV"
-
-      # Builds the documentation image using the configured versions
-      - name: Build Docker image
-        run: |
-          docker build \
-            --file docker/Dockerfile \
-            --build-arg PYTHON_VERSION="$PYTHON_VERSION" \
-            --build-arg NGINX_VERSION="$NGINX_VERSION" \
-            --build-arg ZENSICAL_VERSION="$ZENSICAL_VERSION" \
-            --tag docs:test \
-            .
-
-      # Starts a container from the image built in the previous step
-      - name: Start container
-        run: docker run -d --name docs-test -p 8082:80 docs:test
-
-      # Checks that the website responds successfully over HTTP
-      - name: Verify container and HTTP response
-        shell: bash
-        run: |
-          # Retries the HTTP request while Nginx starts
-          for i in $(seq 1 15); do
-            if curl --fail --silent http://localhost:8082/ -o /dev/null; then
-              echo "Documentation website is responding"
+          docker run --detach --name docs-test --publish 8082:80 docs:test
+          for _ in $(seq 1 15); do
+            if curl --fail --silent --output /dev/null http://localhost:8082/; then
+              echo "The website responds"
               exit 0
             fi
-
-            # Waits before retrying the HTTP request
             sleep 2
           done
-
-          # Displays container logs if the HTTP check fails
           docker logs docs-test
+          echo "::error::The website does not respond"
           exit 1
 
-      # Removes the test container even if a previous step fails
-      - name: Stop container
-        if: always()
-        run: docker rm -f docs-test || true
+      # A new project has no GitHub Pages yet. Without this check, its first
+      # push on main would fail and no version would be released.
+      - name: Check that GitHub Pages is enabled
+        id: pages
+        if: inputs.deploy_pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" > /dev/null; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Website not published. Enable it in Settings > Pages > Source: GitHub Actions"
+          fi
 
-  # Publishes the website to GitHub Pages when deployment is enabled
+      # Takes the website out of the container that was just tested: what is
+      # published is exactly what was checked.
+      - name: Get the website
+        if: steps.pages.outputs.enabled == 'true'
+        run: docker cp docs-test:/usr/share/nginx/html site
+
+      - name: Send the website to GitHub Pages
+        if: steps.pages.outputs.enabled == 'true'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  # Publishes the website prepared by the build job.
   deploy:
-    name: Deploy documentation
-    needs: [build, docker]
-
-    # Deploys automatically on pushes to main or when requested by the caller
-    if: github.event_name == 'push' || inputs.deploy_pages
-
+    needs: build
+    if: needs.build.outputs.deploy == 'true'
     runs-on: ubuntu-latest
-
-    # Associates the deployment with the GitHub Pages environment
+    timeout-minutes: 10
+    permissions:
+      pages: write           # publish on GitHub Pages
+      id-token: write        # prove to GitHub Pages where the website comes from
+    # One deployment at a time, never interrupted.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-
     steps:
-      # Publishes the previously uploaded Pages artifact
-      - name: Deploy to GitHub Pages
+      - name: Publish
         id: deployment
-        uses: actions/deploy-pages@v4
-
-# Example: Reuse this workflow from another project's CI workflow
-#
-# Add the following job to the calling project's workflow.
-# Do not uncomment this block in this file.
-#
-# jobs:
-#   docs:
-#     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-#     uses: my-personal-technology-stack/docs/.github/workflows/docs.yml@v1.1.0
-#     with:
-#       deploy_pages: true
-#     permissions:
-#       contents: read
-#       pages: write
-#       id-token: write
+        uses: actions/deploy-pages@v5

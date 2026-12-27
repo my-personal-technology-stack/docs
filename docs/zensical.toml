@@ -1,16 +1,20 @@
 # ============================================================================
 #
-# Zensical configuration for Docs
+# Zensical configuration of the documentation website
+# All the settings: https://zensical.org/docs/setup/basics/
 #
 # ============================================================================
 
 [project]
 site_name = "Documentation"
-docs_dir = "."
+# Folder of the pages. This file stays outside, so it is not published.
+docs_dir = "files"
+# Folder where the website is generated.
 site_dir = "site"
 site_description = "Documentation"
 site_author = "bguiguen56"
-# site_url = 
+# Public address on GitHub Pages.
+site_url = "https://my-personal-technology-stack.github.io/docs/"
 copyright = "Copyright &copy; 2026 bguiguen56"
 
 [project.theme]
@@ -33,6 +37,7 @@ features = [
     "search.highlight",
 ]
 
+# Light and dark mode, with a button to switch.
 [[project.theme.palette]]
 scheme = "default"
 toggle.icon = "lucide/sun"
@@ -47,14 +52,15 @@ toggle.name = "Switch to light mode"
 icon = "fontawesome/brands/github"
 link = "https://github.com/my-personal-technology-stack/docs"
 
+# Navigation: a page that is not listed here does not appear in the menu.
 [[project.nav]]
 "Home" = "index.md"
 
 [[project.nav]]
-"Overview" = ["overview/architecture.md"]
+"Getting started" = ["getting-started/reuse-in-another-project.md", "getting-started/installation.md"]
 
 [[project.nav]]
-"Getting Started" = ["getting-started/installation.md", "getting-started/reuse-in-another-project.md"]
+"Overview" = ["overview/architecture.md"]
 
 [[project.nav]]
 "Maintenance" = ["maintenance/updates.md"]

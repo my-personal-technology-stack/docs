@@ -1,0 +1,12 @@
+# Documentation service. Included by the docker-compose.yml of the project:
+#   docker compose up -d --build docs
+#
+# No fixed image or container name: Docker Compose adds the name of the project,
+# so several projects can run their documentation at the same time.
+services:
+  docs:
+    # Folder of this file. The versions of the tools are in the Dockerfile.
+    build: .
+    ports:
+      # DOCS_PORT comes from the .env file of the project, 8082 by default.
+      - "${DOCS_PORT:-8082}:80"

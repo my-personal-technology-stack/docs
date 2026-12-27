@@ -1,0 +1,38 @@
+# Entry point of the CI: the only workflow triggered by a push.
+# Order: docs -> version-tag. If the documentation fails, no tag is created.
+name: CI
+
+# Runs on main, develop and branches with a valid prefix.
+# Other names (hotfix/, chore/, fix-login...) trigger nothing.
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - 'fix/**'
+      - 'feature/**'
+      - 'refactor/**'
+      - 'doc/**'
+
+# Read-only by default. Each job asks for the extra rights it needs.
+permissions:
+  contents: read
+
+jobs:
+  # Tests the brick on this repository, exactly as a project uses it.
+  docs:
+    uses: ./.github/workflows/docs.yml
+    with:
+      deploy_pages: ${{ github.ref_name == 'main' }}
+    permissions:
+      contents: read
+      pages: write           # publish on GitHub Pages
+      id-token: write        # prove to GitHub Pages where the website comes from
+
+  # Creates the version tag (and the Release on main).
+  version-tag:
+    needs: docs
+    permissions:
+      contents: write        # push tags, create Releases
+      pull-requests: read    # read the PR description
+    uses: ./.github/workflows/version-tag.yml

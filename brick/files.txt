@@ -1,0 +1,10 @@
+# Files of the brick, copied as they are into a project.
+# They belong to the brick: "bricks.sh add <project> docs" replaces them with
+# the latest version. Do not edit them in a project, change them here.
+#
+# Files that belong to the project (pages, navigation) are in brick/starter/.
+.github/workflows/docs.yml
+docs/.dockerignore
+docs/.gitignore
+docs/Dockerfile
+docs/compose.yml
