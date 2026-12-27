@@ -1,0 +1,84 @@
+# Reusable workflow: creates the version tag (and the Release on main).
+# Called by ci.yml. No `push` trigger here, or the tag would be created twice.
+name: Version tag
+
+on:
+  workflow_call:
+
+# Token permissions. The job that calls this workflow in ci.yml must grant them
+# too: a called workflow cannot have more rights than its caller.
+permissions:
+  contents: write        # push tags, create Releases
+  pull-requests: read    # read the PR description
+
+# Run one at a time so two pushes never get the same tag number.
+concurrency:
+  group: version-tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      # Full history + all tags, needed to compute the next alpha/beta number.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Create tag (and release on main)
+        env:
+          GH_TOKEN: ${{ github.token }}   # lets the `gh` command authenticate
+        run: |
+          set -euo pipefail   # stop on any error
+
+          # 1. Read VERSION from .env.example and check the X.Y.Z format.
+          #    .env.example is used because .env is not in the repository.
+          #    Quotes and Windows line endings are removed.
+          #    `|| true`: without it, a missing file would stop the script
+          #    before the clear error message below.
+          VERSION=$(grep -E '^VERSION=' .env.example | head -n1 | cut -d= -f2 | tr -d "\r\"'" || true)
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "::error::Invalid VERSION in .env.example: '$VERSION' (expected X.Y.Z)"
+            exit 1
+          }
+
+          # 2. Pick the tag type from the branch:
+          #    main -> X.Y.Z | develop -> X.Y.Z-beta.N | others -> X.Y.Z-alpha.N
+          SUFFIX=""
+          case "$GITHUB_REF_NAME" in
+            main)    TAG="$VERSION" ;;
+            develop) SUFFIX="beta" ;;
+            *)       SUFFIX="alpha" ;;
+          esac
+
+          # 3. For alpha/beta: find the highest existing N and add 1.
+          if [ -n "$SUFFIX" ]; then
+            LAST=$(git tag -l "${VERSION}-${SUFFIX}.*" | sed "s/^${VERSION}-${SUFFIX}\.//" | sort -n | tail -n1)
+            TAG="${VERSION}-${SUFFIX}.$(( ${LAST:-0} + 1 ))"
+          fi
+
+          # 4. If the tag already exists, VERSION was probably not bumped.
+          #    Warn and stop (no tag, no Release).
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            echo "::warning::Tag $TAG already exists (VERSION not bumped?)"
+            exit 0
+          fi
+
+          # 5. Create and push the tag.
+          git tag "$TAG"
+          git push origin "$TAG"
+
+          # 6. On main only: create the GitHub Release.
+          #    The text of the merged PR (develop -> main) goes on top,
+          #    then GitHub's automatic notes below it.
+          #    `|| true`: if the PR can't be read, the Release is still created.
+          if [ "$GITHUB_REF_NAME" = "main" ]; then
+            gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" \
+              --jq '.[0].body // ""' > notes.md || true
+
+            gh release create "$TAG" \
+              --title "$TAG" \
+              --notes-file notes.md \
+              --generate-notes \
+              --latest
+          fi
