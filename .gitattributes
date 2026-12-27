@@ -1,0 +1,12 @@
+# Same line endings (LF) on every computer.
+# Without this file, Git for Windows converts text files to CRLF, which breaks
+# shell scripts and shows files as modified when nobody changed them.
+* text=auto eol=lf
+
+# Never convert binary files.
+*.ico   binary
+*.jpg   binary
+*.pdf   binary
+*.png   binary
+*.webp  binary
+*.woff2 binary

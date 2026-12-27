@@ -1,0 +1,10 @@
+# Real values and secrets: only .env.example is committed.
+.env
+.env.*
+!.env.example
+
+# Editor and operating system files.
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

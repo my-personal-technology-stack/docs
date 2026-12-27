@@ -1,0 +1,10 @@
+  # Documentation: built and tested on every push, published only from main.
+  docs:
+    needs: check
+    uses: ./.github/workflows/docs.yml
+    with:
+      deploy_pages: ${{ github.ref_name == 'main' }}
+    permissions:
+      contents: read
+      pages: write           # publish on GitHub Pages
+      id-token: write        # prove to GitHub Pages where the website comes from
