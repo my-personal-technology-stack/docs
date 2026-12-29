@@ -44,6 +44,7 @@ Docs/
 ├── brick/                    Tells bricks.sh what to copy into a project
 ├── .github/workflows/
 │   ├── ci.yml                Entry point of the CI (not copied)
+│   ├── cyber.yml             Security checks of this repository, from the cyber brick
 │   ├── docs.yml              Builds, tests and publishes the website (copied)
 │   └── version-tag.yml       Version tags, from the base
 ├── docker-compose.yml        Includes docs/compose.yml
