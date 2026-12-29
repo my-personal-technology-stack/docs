@@ -1,0 +1,236 @@
+# Cyber workflow (cyber brick): looks for security problems on every push.
+#   secrets -> passwords, keys and tokens in the commits, with gitleaks
+#   trivy   -> known vulnerabilities, risky settings and content of the project (SBOM)
+#   cyber   -> result of the two others: the only check to require on GitHub
+# It starts on its own, next to ci.yml: neither of them waits for the other.
+# What to do when it fails: https://github.com/my-personal-technology-stack/cyber
+name: Cyber
+
+on:
+  # Same branches as ci.yml.
+  push:
+    branches:
+      - main
+      - develop
+      - 'fix/**'
+      - 'feature/**'
+      - 'refactor/**'
+      - 'doc/**'
+  # Every Monday on the default branch: a new vulnerability can be published
+  # while the code does not change.
+  schedule:
+    - cron: '17 5 * * 1'
+  # Button "Run workflow" in the Actions tab.
+  workflow_dispatch:
+
+# Read-only by default. Each job asks for the extra rights it needs.
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Full history: a secret removed by a later commit can still be read.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # The program is used directly: its GitHub action asks organizations for
+      # a license. The checksum proves that the file was not replaced.
+      # To update: change the version, then copy the checksum of the linux_x64
+      # file from https://github.com/gitleaks/gitleaks/releases
+      - name: Install gitleaks
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          file="gitleaks_${VERSION}_linux_x64.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 --remote-name \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/$file"
+          echo "$SHA256  $file" | sha256sum --check
+          tar -xzf "$file" gitleaks
+
+      # HEAD: only the commits of this branch, not those of the other branches.
+      # --redact: the secret itself is never written, in the log or in the table.
+      - name: Look for secrets
+        run: |
+          # If Git cannot read the repository, gitleaks finds nothing and succeeds.
+          # This line fails first, so an unread repository is never "clean".
+          git log -1 --format='Reading the history up to %h'
+
+          code=0
+          "$RUNNER_TEMP/gitleaks" git --log-opts=HEAD --redact --verbose \
+            --no-banner --no-color --exit-code 2 \
+            --report-format json --report-path "$RUNNER_TEMP/secrets.json" . || code=$?
+
+          # 2: a secret was found. Any other code is a problem of gitleaks itself.
+          if [ "$code" -eq 2 ]; then
+            {
+              echo "### Secrets found"
+              echo
+              echo "| File | Line | Type | Fingerprint |"
+              echo "|---|---|---|---|"
+              jq -r '.[] | "| `\(.File)` | \(.StartLine) | \(.RuleID) | `\(.Fingerprint)` |"' \
+                "$RUNNER_TEMP/secrets.json"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::A secret was found, see the file and the commit above. Revoke it first, then remove it."
+          elif [ "$code" -ne 0 ]; then
+            echo "::error::gitleaks could not run (code $code), see the log above."
+          else
+            echo "### No secret found" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$code"
+
+  trivy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write    # show the results in the Security tab
+    env:
+      TRIVY_DISABLE_TELEMETRY: true
+      TRIVY_NO_PROGRESS: true
+      TRIVY_SKIP_VERSION_CHECK: true
+    steps:
+      - uses: actions/checkout@v7
+
+      # The program is used directly, with a checksum: in March 2026, the tags of
+      # its GitHub action were replaced by a version that stole secrets.
+      # To update: change the version, then copy the checksum of the Linux-64bit
+      # file from https://github.com/aquasecurity/trivy/releases
+      - name: Install Trivy
+        env:
+          VERSION: 0.77.0
+          SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+        run: |
+          file="trivy_${VERSION}_Linux-64bit.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 --remote-name \
+            "https://github.com/aquasecurity/trivy/releases/download/v${VERSION}/$file"
+          echo "$SHA256  $file" | sha256sum --check
+          tar -xzf "$file" trivy
+          mkdir -p "$RUNNER_TEMP"/reports/{scan,sbom} "$RUNNER_TEMP/sarif"
+
+      # Dependencies (lock files) and settings (Dockerfile...) of the project.
+      # The exceptions of the project are read from .trivyignore, if it exists.
+      - name: Scan the project
+        run: |
+          "$RUNNER_TEMP/trivy" fs --scanners vuln,misconfig \
+            --format json --output "$RUNNER_TEMP/reports/scan/project.json" .
+
+      # System and programs of the images: they are not in the lock files.
+      # The Dockerfile at the root is used, unless the project lists its folders in
+      # .github/cyber/images.txt, one per line: "." for the root, "backend"...
+      - name: Scan the Docker images
+        run: |
+          list=.github/cyber/images.txt
+          if [ -f "$list" ]; then
+            mapfile -t folders < <(sed -e 's/\r$//' -e '/^#/d' -e '/^ *$/d' "$list")
+          elif [ -f Dockerfile ]; then
+            folders=(.)
+          else
+            echo "No Dockerfile at the root of the project: no image to scan"
+            exit 0
+          fi
+
+          for folder in "${folders[@]}"; do
+            # "." gives "image", "apps/api" gives "image-apps-api".
+            name="image"
+            [ "$folder" = . ] || name="image-$(tr '/[:upper:]' '-[:lower:]' <<< "$folder")"
+            docker build --tag "$name:scan" "$folder"
+            "$RUNNER_TEMP/trivy" image --scanners vuln \
+              --format json --output "$RUNNER_TEMP/reports/scan/$name.json" "$name:scan"
+          done
+
+      # Tables shown on the page of the run: HIGH and CRITICAL only, to stay
+      # readable. The full list is in the files attached to the run.
+      # The image blocks less: even up to date, most official images contain a HIGH
+      # vulnerability that only their maintainers can fix.
+      - name: Write the report
+        run: |
+          report() { # <file> <title> <levels that block>
+            jq -r --arg title "$2" --argjson blocking "$3" \
+              -f .github/cyber/report.jq "$RUNNER_TEMP/reports/scan/$1.json"
+          }
+          report project "Project" '["HIGH", "CRITICAL"]' > "$RUNNER_TEMP/tables.md"
+          for file in "$RUNNER_TEMP"/reports/scan/image*.json; do
+            [ -f "$file" ] || continue    # no image
+            name="$(basename "$file" .json)"
+            report "$name" "Docker $name" '["CRITICAL"]' >> "$RUNNER_TEMP/tables.md"
+          done
+          cat "$RUNNER_TEMP/tables.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # SBOM: list of everything the project and its image contain, with the
+      # versions. When a vulnerability makes the news, search the name here.
+      - name: Write the SBOM
+        run: |
+          for file in "$RUNNER_TEMP"/reports/scan/*.json; do
+            "$RUNNER_TEMP/trivy" convert --quiet --format cyclonedx \
+              --output "$RUNNER_TEMP/reports/sbom/$(basename "$file" .json).cdx.json" "$file"
+          done
+
+      - name: Attach the reports and the SBOM to the run
+        uses: actions/upload-artifact@v7
+        with:
+          name: cyber
+          path: ${{ runner.temp }}/reports
+
+      # Security tab > Code scanning: free on public repositories only. On the
+      # others, the tables on the page of the run show the same results.
+      - name: Prepare the results for the Security tab
+        id: security
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          visibility="$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility || true)"
+          echo "visibility=$visibility" >> "$GITHUB_OUTPUT"
+          [ "$visibility" = public ] || exit 0
+
+          for file in "$RUNNER_TEMP"/reports/scan/*.json; do
+            name="$(basename "$file" .json)"
+            # The id keeps the results of the project and of the image apart.
+            "$RUNNER_TEMP/trivy" convert --quiet --format sarif \
+              --severity HIGH,CRITICAL "$file" \
+              | jq --arg id "trivy-$name/" '.runs[].automationDetails.id = $id' \
+              > "$RUNNER_TEMP/sarif/$name.sarif"
+          done
+
+      # A display problem must not block a Pull Request.
+      - name: Show the results in the Security tab
+        if: steps.security.outputs.visibility == 'public'
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: ${{ runner.temp }}/sarif
+
+      # Last step: when it fails, the tables, the SBOM and the Security tab are ready.
+      - name: Check the result
+        run: |
+          if grep '^| Yes |' "$RUNNER_TEMP/tables.md"; then
+            echo "::error::Update these packages, or see the tables on the page of the run (Summary)."
+            exit 1
+          fi
+
+  # A single name to require on GitHub, whatever the jobs above become.
+  # always(): without it, this job would be skipped when another one fails, and
+  # GitHub accepts a skipped check.
+  cyber:
+    needs: [secrets, trivy]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "secrets, trivy: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != success ]; then
+              echo "::error::A security check did not succeed, open the job in red."
+              exit 1
+            fi
+          done

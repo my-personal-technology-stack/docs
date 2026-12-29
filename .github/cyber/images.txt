@@ -1,0 +1,3 @@
+# Docker images checked by cyber.yml: folders that contain a Dockerfile, one per line.
+# The Dockerfile of this brick is in docs/, not at the root.
+docs

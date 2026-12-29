@@ -1,3 +1,4 @@
 # Bricks installed in this project, with their version.
 # Written by bricks.sh, do not edit.
-base 2.0.0
+base 3.0.1
+cyber 1.1.0

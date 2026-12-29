@@ -1,5 +1,12 @@
 # Updates
 
+## Know when to update
+
+The [cyber](https://github.com/my-personal-technology-stack/cyber) brick checks the image of
+this repository on every push, and every Monday on `main`. If the check `cyber` becomes red,
+the tables on the page of the run give the packages to update. Most of the time, a newer
+version of Nginx is enough.
+
 ## Change the version of a tool
 
 The versions of Python, Nginx and Zensical are at the top of `docs/Dockerfile`, and nowhere
