@@ -7,7 +7,7 @@
 # Versions of the tools. This is the only place where they are written:
 # Docker Compose and the CI both build this file.
 ARG PYTHON_VERSION=3.12-slim
-ARG NGINX_VERSION=1.27-alpine
+ARG NGINX_VERSION=1.30-alpine
 ARG ZENSICAL_VERSION=0.0.73
 
 # --- Step 1: build the website -------------------------------------------------

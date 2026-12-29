@@ -4,6 +4,10 @@ name: Version tag
 
 on:
   workflow_call:
+    outputs:
+      tag:
+        description: Tag of this push, for the jobs that run after. Empty if VERSION was not bumped.
+        value: ${{ jobs.tag.outputs.tag }}
 
 # Token permissions. The job that calls this workflow in ci.yml must grant them
 # too: a called workflow cannot have more rights than its caller.
@@ -19,6 +23,8 @@ concurrency:
 jobs:
   tag:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.create.outputs.tag }}
     steps:
       # Full history + all tags, needed to compute the next alpha/beta number.
       - uses: actions/checkout@v7
@@ -26,6 +32,7 @@ jobs:
           fetch-depth: 0
 
       - name: Create tag (and release on main)
+        id: create
         env:
           GH_TOKEN: ${{ github.token }}   # lets the `gh` command authenticate
         run: |
@@ -57,16 +64,23 @@ jobs:
             TAG="${VERSION}-${SUFFIX}.$(( ${LAST:-0} + 1 ))"
           fi
 
-          # 4. If the tag already exists, VERSION was probably not bumped.
-          #    Warn and stop (no tag, no Release).
-          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-            echo "::warning::Tag $TAG already exists (VERSION not bumped?)"
+          # 4. If the tag already exists, nothing is created.
+          if EXISTING=$(git rev-parse -q --verify "refs/tags/$TAG^{commit}"); then
+            if [ "$EXISTING" = "$(git rev-parse HEAD)" ]; then
+              # Same commit: the workflow was started again. The next jobs need the tag.
+              echo "Tag $TAG already exists on this commit"
+              echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+            else
+              # Another commit: VERSION was not bumped. No tag, no Release.
+              echo "::warning::Tag $TAG already exists (VERSION not bumped?)"
+            fi
             exit 0
           fi
 
           # 5. Create and push the tag.
           git tag "$TAG"
           git push origin "$TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
           # 6. On main only: create the GitHub Release.
           #    The text of the merged PR (develop -> main) goes on top,
